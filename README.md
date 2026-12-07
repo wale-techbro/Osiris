@@ -2,6 +2,8 @@
 
 Osiris is an evidence-first market intelligence prototype. It reads live cryptocurrency market data, identifies deterministic 24-hour movements, researches listed asset events, assesses data and market risks, and returns a structured report with source links and an agent-stage trace. It is an intelligence product, not a trading bot.
 
+**Public prototype:** [osiris-lac.vercel.app](https://osiris-lac.vercel.app)
+
 ## What works today
 
 - Next.js App Router dashboard with live market overview, watchlist, signal list, 24-hour visualization, report view, agent activity, research history, and settings.
