@@ -55,6 +55,20 @@ const coinPaprikaEventSchema = z.object({
   link: z.string().optional(),
 });
 
+const eventContextWindowMs = 90 * 24 * 60 * 60 * 1000;
+
+export function isWithinEventContextWindow(
+  value: string | undefined,
+  now = Date.now(),
+) {
+  if (!value) return false;
+  const timestamp = Date.parse(value);
+  return (
+    !Number.isNaN(timestamp) &&
+    Math.abs(now - timestamp) <= eventContextWindowMs
+  );
+}
+
 async function runStage<T>(
   trace: AgentTraceEntry[],
   role: AgentTraceEntry["role"],
@@ -154,8 +168,11 @@ async function researchCoin(asset: MarketAsset, marketEvidence: Evidence) {
       });
     }
 
-    const events = parsedEvents.data
-      .filter((event) => event.name && !event.is_cancelled)
+    const listedEvents = parsedEvents.data.filter(
+      (event) => event.name && !event.is_cancelled,
+    );
+    const events = listedEvents
+      .filter((event) => isWithinEventContextWindow(event.date))
       .slice(0, 5);
     const eventEvidence: Evidence[] = events.map((event, index) => {
       let eventUrl = url;
@@ -195,12 +212,18 @@ async function researchCoin(asset: MarketAsset, marketEvidence: Evidence) {
       ],
       evidence: [marketEvidence, ...eventEvidence],
       conflicts: [],
-      limitations:
-        eventEvidence.length === 0
+      limitations: [
+        ...(eventEvidence.length === 0
           ? [
-              "No current non-cancelled events were listed by the queried event endpoint; this is not evidence that no relevant events exist.",
+              listedEvents.length === 0
+                ? "No non-cancelled events were listed by the queried endpoint; this is not evidence that no relevant events exist."
+                : `${listedEvents.length} listed event record(s) were excluded because their dates were missing, invalid, or outside the 90-day context window; current event context is unavailable.`,
             ]
-          : [],
+          : []),
+        ...(eventEvidence.length > 0 && listedEvents.length > events.length
+          ? `${listedEvents.length - events.length} event record(s) outside the 90-day context window were excluded.`
+          : []),
+      ],
     });
   } catch {
     return researchResultSchema.parse({
@@ -366,11 +389,7 @@ export async function runInvestigation(
         ],
         evidence: research.evidence,
         risks: riskAssessment.risks,
-        limitations: [
-          ...scout.limitations,
-          ...research.limitations,
-          ...riskAssessment.unresolvedChecks,
-        ],
+        limitations: [...scout.limitations, ...research.limitations],
       });
     },
     (output) =>

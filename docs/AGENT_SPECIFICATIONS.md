@@ -26,9 +26,9 @@ The initial implementation runs a deterministic, sequential workflow. “Agent�
 **Responsibility:** Retrieve and attribute CoinPaprika event records for the selected asset.
 
 **Input:** Selected normalized asset and its market evidence.
-**Tools:** Read-only `/v1/coins/{id}/events` API request, 5-second timeout, 15-minute cache; validate at most five non-cancelled entries.
+**Tools:** Read-only `/v1/coins/{id}/events` API request, 2-second timeout, 15-minute cache; validate at most five dated non-cancelled entries in a ±90-day window.
 **Output:** `researchResultSchema` — findings linked to evidence IDs, source URL/name, observed/published timestamps, conflicts, and limitations.
-**Failure behavior:** HTTP errors, invalid responses, timeout, and empty event results fall back to market-only evidence with explicit limitations. No general web search occurs.
+**Failure behavior:** HTTP errors, invalid responses, timeout, empty event results, and stale/undated records fall back to market-only evidence with explicit limitations. No general web search occurs.
 **Boundary:** Market and event records share a provider and are not independent corroboration. Event records are listings, not proof of causality.
 
 ## Risk Analyst Agent — `risk_analyst`

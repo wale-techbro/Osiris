@@ -40,7 +40,7 @@ Open Agentic Web artifacts/runtime: not yet implemented
 
 Market assets are currently fetched on demand; there is no continuous monitor, scheduler, alert delivery, or historical candle store. The watchlist is browser-local and currently filters the fetched asset universe.
 
-Research calls CoinPaprika's `/v1/coins/{id}/events` endpoint with a bounded timeout and 15-minute cache. Provider events are attributed to the provider, capped at five, and validated. Empty, failed, or malformed event results create an explicit limitation; they are not reported as proof that no real-world event exists. The research is not independent corroboration of the ticker because both come from CoinPaprika.
+Research calls CoinPaprika's `/v1/coins/{id}/events` endpoint with a bounded timeout and 15-minute cache. Provider events are attributed to the provider, validated, and capped at five dated records within a ±90-day context window; older or undated records are excluded and disclosed as a limitation. Empty, failed, or malformed event results create an explicit limitation; they are not reported as proof that no real-world event exists. The research is not independent corroboration of the ticker because both come from CoinPaprika.
 
 CoinPaprika requires a visible “Powered by CoinPaprika” attribution; it appears in the dashboard footer. Recheck current API terms, pricing, and rate limits before launch changes.
 
