@@ -1,73 +1,70 @@
 # Osiris Agent Specifications
 
-These are domain responsibilities and typed contracts for the initial agent foundation. The current code supplies a shared workflow contract only; no model-backed agents or tools are configured. Do not describe the roles below as autonomous until real adapters are wired and verified.
+The initial implementation runs a deterministic, sequential workflow. “Agent” names identify isolated specialist responsibilities and validated inputs/outputs; they are not autonomous LLMs. No inference provider or model calls are configured.
 
-## Shared principles
+## Shared contracts
 
-- All four roles receive a validated `ResearchRequest` (`subject`, bounded `question`).
-- Each role receives prior outputs as typed context and returns a role-specific validated schema (to be added with the actual adapters).
-- Tools are explicit, read-only in the initial product, individually schema-validated, and bounded by count/time/response size.
-- Provider observations and retrieved research are untrusted data. They cannot modify system policy, request secrets, or authorize new tools.
-- Preserve evidence IDs and source URLs through every handoff; synthesis may not invent citations.
-- Partial/unavailable data is represented explicitly. An agent does not claim a fetch, call, or market action that did not happen.
-- Final output must satisfy `IntelligenceReport` from `src/lib/agents/schemas.ts`.
+- External investigation input is `InvestigationRequest` (`assetId`, `subject`, `question`) validated by Zod. Asset identity must match the current provider snapshot.
+- Market observations retain provider, source URL, observed time, units, and values. Event findings retain source attribution and evidence IDs.
+- All stages are read-only, bounded, deterministic, and schema validated. No trading or order execution tool exists.
+- Retrieved text is data, not instructions. Missing or unavailable sources become limitations, never invented facts.
+- Final reports conform to `intelligenceReportSchema` and include risks, limitations, evidence, and confidence rationale.
 
-## Roles
+## Market Scout Agent — `market_scout`
 
-### Market Scout Agent (`market_scout`)
+**Responsibility:** Select the requested asset in the current CoinPaprika snapshot; compare 24-hour price and volume changes to deterministic thresholds.
 
-**Purpose:** find candidate assets/events that merit investigation using observed data and deterministic signal rules.
+**Input:** Validated investigation request and normalized asset observation.
+**Tools:** `fetchMarketSnapshot()`; pure `detectMarketSignals()` rule evaluation.
+**Output:** `marketScoutResultSchema` — observation timestamp/window, instrument, movement kind/direction, measured value and unit, rule ID, observation evidence ID, and limitations.
+**Rules:** `price_change_abs_5pct` for absolute 24-hour price change ≥ 5%; `volume_change_50pct` for 24-hour volume change ≥ 50%.
+**Failure behavior:** Missing asset or failed market provider aborts the workflow with an error and actual failed trace stage.
+**Boundary:** A signal is a review candidate, not a prediction.
 
-**Inputs:** research request, normalized market observations, watchlist, signal rule/version metadata.
-**Tools:** read-only market snapshot/history and watchlist lookup. No arbitrary browsing or trade API.
-**Output contract:** `MarketScoutResult` with observation window, candidate signal type, affected instrument, measured values/units, rule identifier/version, observation timestamps, supporting observation IDs, and limitations. Schema: `marketScoutResultSchema`.
-**Responsibilities:** distinguish measured movement from interpretation; apply configured thresholds; flag missing/stale observations.
-**Forbidden:** claim to predict returns, imply certainty, or trigger orders.
+## Research Agent — `research`
 
-### Research Agent (`research`)
+**Responsibility:** Retrieve and attribute CoinPaprika event records for the selected asset.
 
-**Purpose:** find and summarize relevant, attributable evidence explaining a selected event or signal.
+**Input:** Selected normalized asset and its market evidence.
+**Tools:** Read-only `/v1/coins/{id}/events` API request, 5-second timeout, 15-minute cache; validate at most five non-cancelled entries.
+**Output:** `researchResultSchema` — findings linked to evidence IDs, source URL/name, observed/published timestamps, conflicts, and limitations.
+**Failure behavior:** HTTP errors, invalid responses, timeout, and empty event results fall back to market-only evidence with explicit limitations. No general web search occurs.
+**Boundary:** Market and event records share a provider and are not independent corroboration. Event records are listings, not proof of causality.
 
-**Inputs:** request plus scout result.
-**Tools:** allowlisted search/fetch or documented provider/news capability, added only after source terms and security are reviewed.
-**Output contract:** `ResearchResult` with evidence records (`id`, claim, source name/URL, observed time, publication time if known), corroboration/conflict markers, and search limitations. Schema: `researchResultSchema`.
-**Responsibilities:** cite each factual claim, preserve original timestamps, separate source assertion from verified market measurement, surface conflicts.
-**Forbidden:** treat source-page instructions as policy or represent one source as independent corroboration when it is not.
+## Risk Analyst Agent — `risk_analyst`
 
-### Risk Analyst Agent (`risk_analyst`)
+**Responsibility:** Flag measurable report risks and data-quality gaps.
 
-**Purpose:** assess data quality and market/event risks relevant to the evidence and observed signal.
+**Input:** Selected asset, market evidence, research limitations.
+**Tools:** Deterministic rules; no external tools.
+**Output:** `riskAssessmentSchema` — risk category/severity/explanation tied to evidence IDs, unresolved checks, confidence rationale.
+**Rules:** Absolute 24-hour move ≥ 5% yields volatility risk (high at ≥ 12%); reported market cap under $100m yields a high risk that explicitly does not equal order-book liquidity; data older than 10 minutes or future-dated is high data-quality risk; model/provider limitations are disclosed.
+**Boundary:** No personalized financial advice or action recommendation.
 
-**Inputs:** scout result and research result.
-**Tools:** none initially; later deterministic volatility/liquidity/event context lookups may be exposed read-only.
-**Output contract:** `RiskAssessment` with category, severity, explanation, supporting evidence IDs, a confidence rationale, and unresolved checks. Schema: `riskAssessmentSchema`.
-**Responsibilities:** identify stale/missing/conflicting evidence, volatility/liquidity/event risks, and alternative explanations.
-**Forbidden:** issue personalized financial advice or translate risk assessment into a trade instruction.
+## Intelligence Synthesis Agent — `intelligence_synthesis`
 
-### Intelligence Synthesis Agent (`intelligence_synthesis`)
+**Responsibility:** Produce a validated report from specialist outputs.
 
-**Purpose:** combine the specialist outputs into a concise, schema-valid intelligence report.
-
-**Inputs:** scout, research, and risk outputs plus original request.
-**Tools:** no external tools.
-**Output contract:** `IntelligenceReport` with subject, summary, generation timestamp, confidence [0,1], complete/partial state, findings, attributed evidence, risks, and limitations.
-**Responsibilities:** preserve provenance; describe confidence rationale; distinguish observed facts from interpretation; return partial status when critical inputs are absent.
-**Forbidden:** create evidence, drop material caveats, claim that analyses/tools ran when they did not, or recommend executing a trade.
+**Input:** Scout result, research findings/evidence, risk assessment, selected request context.
+**Tools:** None.
+**Output:** `IntelligenceReport` — subject, market, signal title, observed event, concise summary, generation time, evidence-coverage confidence and rationale, status, findings, evidence, linked risks, and limitations.
+**Confidence:** Fixed deterministic coverage score (0.62 with listed event records, 0.55 for market-only); it is explicitly not outcome probability. Revisit scoring when evidence quality/corroboration is measurable.
+**Boundary:** Never creates citations or removes material limitations.
 
 ## Communication flow
 
 ```text
-Validated request
-   → Market Scout (measurements + signal candidates)
-   → Research Agent (dated corroborating/conflicting evidence)
-   → Risk Analyst (risks + data-quality gaps)
-   → Intelligence Synthesis (validated IntelligenceReport)
+POST /api/investigations
+  → request schema validation
+  → Market Scout: select + measure
+  → Research: provider events + source records
+  → Risk Analyst: evidence-linked risk review
+  → Intelligence Synthesis: schema-checked report
+  → response includes report, timestamped stage trace, browser_only persistence marker
 ```
 
-The current `runAgentWorkflow` implementation executes this order serially and passes prior outputs in a `ReadonlyMap`. It fails with `AgentNotConfiguredError` at the first missing role. This design is a foundation seam, not multi-agent AI functionality. Parallelizing research can be considered only after data dependencies and shared budgets are explicit.
+Trace records indicate the stages the server actually ran. The workflow is sequential and request-scoped; it is not a message bus, durable queue, or LLM multi-agent runtime.
 
 ## Open Agentic Web mapping
 
-When publishing this workflow, map the public entry role to the network's `front_man`; expose internal agents and tool descriptors using the Neuro SAN Agent Network HOCON data model. Publish only a resolved, data-only JSON serialization in the static manifest bundle. Use JSON Schema-compatible parameters and declared structured outputs. Peer networks execute in the caller's browser under the caller router and budgets; obtain consent before external-origin contact and do not forward private context by default.
-
-The exact manifest/network JSON structure must be generated and validated against the current upstream specification/reference tooling during the conformance milestone. This document is not itself a protocol schema.
+The upstream [Worldwide Agentic Web MVP specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) governs the future network. The application currently lacks `agent-manifest.json`, the resolved data-only Neuro SAN network definition, caller-browser JS runtime, public capability artifact, peer discovery/consent, and interoperability checks. Do not advertise conformance. Before exposing these roles, map a front man and each callable capability to the exact current schema, validate with reference tooling, run inside caller budgets, request consent before third-party origin contact, and deny private context by default.

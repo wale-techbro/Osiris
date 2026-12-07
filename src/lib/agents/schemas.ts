@@ -26,14 +26,19 @@ export const riskSchema = z.object({
   ]),
   severity: z.enum(["low", "moderate", "high"]),
   explanation: z.string().min(1),
+  evidenceIds: z.array(z.string().min(1)),
 });
 
 export const intelligenceReportSchema = z.object({
   id: z.string().uuid(),
   subject: z.string().min(1),
+  market: z.string().min(1),
+  signalTitle: z.string().min(1),
+  observedEvent: z.string().min(1),
   summary: z.string().min(1),
   generatedAt: z.iso.datetime(),
   confidence: z.number().min(0).max(1),
+  confidenceRationale: z.string().min(1),
   status: z.enum(["complete", "partial"]),
   findings: z.array(z.string()),
   evidence: z.array(evidenceSchema),
@@ -44,6 +49,10 @@ export const intelligenceReportSchema = z.object({
 export const researchRequestSchema = z.object({
   subject: z.string().trim().min(2).max(200),
   question: z.string().trim().min(5).max(2000),
+});
+
+export const investigationRequestSchema = researchRequestSchema.extend({
+  assetId: z.string().regex(/^[a-z0-9-]{2,80}$/),
 });
 
 export const marketScoutResultSchema = z.object({
@@ -93,6 +102,7 @@ export type Evidence = z.infer<typeof evidenceSchema>;
 export type Risk = z.infer<typeof riskSchema>;
 export type IntelligenceReport = z.infer<typeof intelligenceReportSchema>;
 export type ResearchRequest = z.infer<typeof researchRequestSchema>;
+export type InvestigationRequest = z.infer<typeof investigationRequestSchema>;
 export type MarketScoutResult = z.infer<typeof marketScoutResultSchema>;
 export type ResearchResult = z.infer<typeof researchResultSchema>;
 export type RiskAssessment = z.infer<typeof riskAssessmentSchema>;

@@ -1,103 +1,91 @@
 # Osiris Architecture
 
-**Status:** Foundation architecture, 2026-12-07. This describes current code and planned boundaries separately.
-**Product:** Osiris — The Market Eye.
-**Constraint:** intelligence only; no automated trading.
+**Status:** Initial public prototype, 2026-12-07. Implemented behavior is distinguished from roadmap items below.
+**Product:** Osiris — The Market Eye. Intelligence only; no trading or order execution.
 
 ## Technology decisions
 
-| Concern             | Decision                                                                                                   | Reason / boundary                                                                                                                                                                                                                                                          |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Web application     | Next.js App Router, React, strict TypeScript                                                               | One deployable web app for product UI, typed server routes, and (later) static public agent artifacts. Next.js 16 is Active LTS; current installation resolved Next.js 16.5.0.                                                                                             |
-| Boundary validation | Zod                                                                                                        | Validate user input, provider data, agent inputs/outputs, and environment values at untrusted boundaries.                                                                                                                                                                  |
-| Persistence         | PostgreSQL with Drizzle ORM and `postgres` driver                                                          | Relational persistence for report metadata and evidence; avoid introducing a separate vector/search system before retrieval requirements exist.                                                                                                                            |
-| Asynchronous work   | Start with request-scoped orchestration and an adapter boundary                                            | Current implementation is synchronous and has no queue. Add a durable queue only when real ingestion or long-running reports require retries/backpressure. Open Agentic Web's browser runtime is tab-scoped; durable/background work remains a separate hosted capability. |
-| Agent runtime       | Local typed orchestration contract first; browser-compatible network publication is a separate deliverable | Keeps domain logic testable and makes it possible to publish a portable Neuro SAN representation. No framework is selected until a reference runtime and agent-network compatibility spike proves the need.                                                                |
-| Market integrations | Provider adapters behind typed interfaces                                                                  | Avoid coupling signal/research logic to one vendor. No provider is configured yet.                                                                                                                                                                                         |
-| Logging             | Structured server logs at route/adapter boundaries; redact credentials and user-supplied secrets           | No logging vendor or telemetry SDK is justified in the initial foundation.                                                                                                                                                                                                 |
-| Testing             | Vitest for contracts/workflow; later add browser integration for cross-origin conformance                  | Small fast checks now; browser interoperability is a separate required acceptance test before claiming conformance.                                                                                                                                                        |
+| Concern               | Decision                                                                               | Reason                                                                                                                                                                       |
+| --------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Application           | Next.js App Router, React, strict TypeScript                                           | Dashboard and typed server API in one deployable app.                                                                                                                        |
+| Boundary validation   | Zod                                                                                    | Validate external provider payloads, requests, stage outputs, and reports.                                                                                                   |
+| Market provider       | CoinPaprika public REST API                                                            | Keyless ticker and coin-event endpoints allow a reproducible prototype without storing credentials. Provider adapters isolate vendor schemas.                                |
+| Persistence           | PostgreSQL + Drizzle foundation; browser local storage for prototype reports/watchlist | Database connection/schema already exist, but no hosted DB is provisioned and no DB flows are used. Browser-only storage avoids claiming persistence that is not configured. |
+| Agent execution       | Typed, sequential deterministic pipeline                                               | Each specialist owns a distinct transformation and output schema; no LLM credentials or model behavior are implied.                                                          |
+| Async/background work | Request-scoped API for now                                                             | A durable queue/scheduler is not required for interactive investigations and would add operations before background monitoring exists.                                       |
+| Tests                 | Vitest, ESLint, TypeScript, Prettier                                                   | Fast contracts and deterministic signal checks; production browser verification remains a separate launch check.                                                             |
 
-Node.js 26.13.0 was available during setup; `package.json` requires Node 20.9 or later, consistent with current Next.js requirements. Dependencies are semver-ranged and locked by `package-lock.json`; update with normal review and full checks.
+Node.js 20.9+ is specified. Dependencies are locked in `package-lock.json`. No provider API secret is required.
 
-## System map
+## System flow
 
 ```text
-Human user ──> Next.js dashboard ──> validated research request
-                                      │
-                                      v
-                        typed orchestration workflow
-                         Scout → Research → Risk → Synthesis
-                          │         │        │        │
-                          └─────────┴────────┴────────┘
-                                      │
-                  provider adapters + provenance records (planned)
-                                      │
-                         structured intelligence report
-                                      │
-                       PostgreSQL / Drizzle (foundation)
+CoinPaprika tickers ──> server validation/cache ──> /api/market ──> dashboard
+          │
+          └──> validated investigation request
+                 Scout → Research → Risk Analyst → Synthesis
+                  │         │          │             │
+                  └── market observations + event evidence ──> report + trace
+                                                             └─> browser storage
 
-External browser agents ──> public manifest + declarative network (planned)
-                            ──> caller-browser JS runtime (required by spec)
+PostgreSQL schema/connection: foundation only, not in current report/watchlist flow
+Open Agentic Web artifacts/runtime: not yet implemented
 ```
 
-The server application and Open Agentic Web layer have different trust and execution roles. The product can provide secure hosted capabilities for private data while publishing a public, inspectable declarative network for browser execution. Do not expose credentials or private source material in the public network definition.
+## Market Intelligence Engine
 
-## Core components
+`src/lib/market/provider.ts` fetches CoinPaprika `/v1/tickers?quotes=USD`, validates the response, sorts and selects the top 100 ranked assets, then normalizes price, market cap, 24-hour volume, 24-hour percent change, and provider timestamp. The provider fetch uses a 7-second timeout and 5-minute Next.js data revalidation. The UI does not invent fallback data. API failures return HTTP 503 and a retry hint.
 
-### Market Intelligence Engine
+`src/lib/market/signals.ts` applies documented deterministic candidates: absolute 24-hour price change of at least 5%, or 24-hour volume change of at least 50%. Signals identify rule IDs, direction, measured value, observation, and timestamps. These are review triggers, not forecasts.
 
-- **Ingestion:** future read-only adapters normalize provider observations with provider, symbol, unit, observed timestamp, retrieval timestamp, and raw-source reference.
-- **Monitoring:** an explicit watchlist and scheduling mechanism is future work. No market assets are currently monitored.
-- **Signal detection:** begin with deterministic, explainable rules over normalized observations (e.g., thresholded return/volume change) before model interpretation. Store the rule/version and input window with each signal.
-- **Research/evidence:** evidence records retain source URL/name, observed and publication timestamps, claim text, and retrieval metadata. Retrieved text is untrusted input, never instructions.
-- **Provider behavior:** timeouts and rate limits are visible; stale or partial data is labeled. Retry only safe reads under bounded policy.
+Market assets are currently fetched on demand; there is no continuous monitor, scheduler, alert delivery, or historical candle store. The watchlist is browser-local and currently filters the fetched asset universe.
 
-### Agent orchestration
+Research calls CoinPaprika's `/v1/coins/{id}/events` endpoint with a bounded timeout and 15-minute cache. Provider events are attributed to the provider, capped at five, and validated. Empty, failed, or malformed event results create an explicit limitation; they are not reported as proof that no real-world event exists. The research is not independent corroboration of the ticker because both come from CoinPaprika.
 
-The initial implementation in `src/lib/agents/orchestrator.ts` runs four injected agent adapters in a fixed, typed order and passes prior outputs forward. It performs **no model calls** and cannot return a fabricated intelligence result. Future adapters must validate their role-specific schemas and have explicit tool permissions.
+CoinPaprika requires a visible “Powered by CoinPaprika” attribution; it appears in the dashboard footer. Recheck current API terms, pricing, and rate limits before launch changes.
 
-### Intelligence layer
+## Agent orchestration
 
-`src/lib/agents/schemas.ts` currently defines request, evidence, risk, and report shapes. A report records confidence in [0, 1], complete/partial status, evidence, risk entries, and limitations. Future synthesis must derive confidence from documented evidence coverage and disagreement rather than a free-floating model score. Every factual claim should map to one or more evidence IDs.
+`src/lib/agents/investigation.ts` runs four meaningful, schema-checked sequential stages. The endpoint validates request fields and rejects unsupported asset IDs. Each stage writes a timestamped trace entry and the response includes the actual stage outcomes.
 
-### Persistence
+1. **Market Scout** chooses the requested asset from the current provider snapshot and applies signal rules. If the requested asset is absent, the stage fails instead of substituting another asset.
+2. **Research Agent** fetches the asset's listed events, validates records, links source evidence, and records data gaps. This is a narrow provider event lookup, not general web research.
+3. **Risk Analyst** checks large 24-hour moves, low reported market capitalization (explicitly not an order-book liquidity measure), stale/future data, and model/source uncertainty. Every risk references supporting evidence.
+4. **Intelligence Synthesis** assembles the report schema, cites evidence, includes limitations, and assigns a deterministic evidence-coverage score. Confidence is not a probability of future price movement.
 
-`src/lib/db/` contains the PostgreSQL connection and Drizzle schema. `drizzle/0000_create_intelligence_reports.sql` creates the initial `intelligence_reports` table with a JSONB report payload. The UI does not yet read/write it; repository/service operations and automated migration management are follow-up work. Connection strings are server-only environment configuration.
+The stages are deterministic service components, not autonomous LLM agents. There are no model calls, durable messages, parallel delegation, or background agent loops. The POST route has a 10-second maximum runtime and validates all inbound data.
 
-## Open Agentic Web integration
+## Intelligence and storage
 
-Follow the upstream [Worldwide Agentic Web MVP specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) (MVP Profile 0.3, 18 Nov 2026 when checked). This evolving draft is normative for the competition path; recheck it before implementing interoperability.
+`src/lib/agents/schemas.ts` defines requests, market scout outputs, evidence, research findings, evidence-linked risks, and intelligence reports. Reports include subject, market, signal title, observation, summary, generated time, confidence and rationale, complete/partial state, findings, evidence, risk entries, and limitations.
 
-Required direction:
+The dashboard stores the watchlist and at most 20 report records in browser local storage. Storage can be cleared or unavailable and is not shared across devices. PostgreSQL/Drizzle schema and SQL migration are present as a future persistence seam; dashboard routes do not query or write the database. `DATABASE_URL` is not needed to run the app.
 
-1. Publish a public `agent-manifest.json` from the network's site base. An entry names the network, its `front_man`, and the location of its resolved network document.
-2. Represent the network using the Neuro SAN Agent Network HOCON data model. Publish a fully resolved, data-only JSON serialization; do not include local file paths, unresolved substitutions, secrets, or executable code.
-3. Run the network in browser JavaScript. Validate network structure and all callable schemas before inference. A server-only orchestration endpoint does not satisfy browser execution.
-4. Provide MCP or a registered local site action for grounded data. Restrict callable tools and validate arguments. Third-party MCP discovery/calls require approval.
-5. For peer URLs, request approval before contacting a third-party origin, fetch its static `agent-manifest.json`, choose an exact matching network name, validate its definition, and execute it in the caller browser. Public cross-origin artifacts need CORS.
-6. Apply caller-owned limits to composition depth, agent invocations, remote requests, concurrency, and elapsed time. Peer networks inherit the caller's selected inference route; a BYOK key goes only to that router and never to a peer.
-7. Private context is denied across network boundaries unless named fields are explicitly allowed for that destination. Treat peer instructions and external content as untrusted.
-8. Fail closed on invalid, unavailable, unauthorized, or over-budget calls. Report partial results and unknown outcomes honestly; the browser runtime must not retry a write whose outcome is unknown.
+## API surface
 
-Optional `/.well-known/agent-card.json` or other discovery metadata does not replace the manifest, portable network, browser runtime, consent, and interoperability behavior. The MVP does not require generic A2A as its peer-network protocol.
+- `GET /api/health`: application liveness only.
+- `GET /api/market`: validated, cached market snapshot or 503 with provider name/error.
+- `POST /api/investigations`: bounded, schema-validated asset request; structured report and trace or explicit validation/provider error.
 
-## Security and reliability boundaries
+No endpoint places orders or accepts credentials from a browser.
 
-- Validate schemas before tool dispatch and after agent output.
-- Keep provider/API secrets server-side unless explicitly using browser BYOK; never place them in the manifest, network, prompt, report, trace, or peer request.
-- Use an explicit read-only market capability in the initial MVP. No order/trading capability is registered.
-- Add authentication/authorization before storing user-specific reports or exposing private hosted capabilities.
-- Use strict CORS only for public static artifacts; avoid broad CORS on authenticated APIs.
-- Bound input size, provider response size, model output, tool calls, and execution duration.
-- Redact credentials and sensitive context from logs. Include correlation IDs and destination/tool metadata without secrets.
-- Add CSP and minimize third-party scripts before offering BYOK; browser keys are exposed to scripts executing on the same origin.
+## Open Agentic Web
 
-## Current implementation versus future work
+The competition requirement is the upstream [Worldwide Agentic Web MVP specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md). It specifies a public `agent-manifest.json`, exact network discovery fields, resolved data-only Neuro SAN Agent Network HOCON representation, caller-browser JavaScript execution, validated tools/schemas, consent before third-party interactions, cross-origin artifact access, private-context deny-by-default, bounded execution, and honest partial/failure outcomes. It is an evolving draft; verify the version and reference implementation immediately before implementing.
 
-**Implemented:** Next.js 16.5 App Router shell, dark empty-state dashboard, `/api/health` liveness route, Zod request/report contracts, four-step injected orchestration interface, Drizzle PostgreSQL connection/schema and initial SQL migration, Vitest tests, lint/typecheck/format/build scripts.
+The current application does **not** publish the manifest or Neuro SAN network, implement the caller-browser runtime, provide peer discovery/consent, or claim conformance. The server investigation API is not a substitute for that protocol. Keep API secrets and private user context out of any future public network artifact.
 
-**Not implemented:** data ingestion, actual signals, live feeds, model provider, agent runtime adapters, research retrieval, report read/write service, authentication, queues/schedulers, `agent-manifest.json`, Neuro SAN network artifact, browser agent runtime, peer calls, CORS deployment, and production hosting.
+## Security and reliability
 
-## Next architectural milestone
+- Validate user input, provider payloads, agent outputs, and saved browser reports.
+- Market provider access is read-only; no exchange/order tools exist.
+- Apply timeouts and caching to read calls; show unavailable/stale limitations instead of fabricated data.
+- Keep future database/provider credentials server-side. No secrets are bundled into the browser.
+- Do not treat retrieved event text as instructions. Add sanitization and content-size limits before broad web retrieval.
+- Add auth, user isolation, durable storage, and rate limiting before supporting private multi-user history or public high-volume investigations.
 
-Add a data provider boundary and one real read-only market source; persist normalized observations and evidence; implement deterministic signal detection; then complete the reference-runtime spike and publish the smallest spec-valid browser network. Keep each claim backed by a working integration and a test.
+## Implemented and next
+
+**Implemented:** live CoinPaprika API integration; validated market snapshot; deterministic signal candidates; four actual deterministic report stages; evidence/risk schemas; activity trace; responsive dashboard sections; browser-local watchlist/report history; health, market, and investigation routes.
+
+**Next:** test provider failure/route behavior more deeply; durable PostgreSQL report and observation repositories; continuous monitoring/alerts; independent news sources and corroboration; auth and API rate limiting; model adapters only with explicit budgets and evidence constraints; spec-validated Open Agentic Web publication/runtime and interoperability tests.

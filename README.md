@@ -1,29 +1,28 @@
 # Osiris — The Market Eye
 
-Osiris is being built as an evidence-first autonomous market intelligence network. This repository is the initial application foundation, not yet a live market-data or AI product. No provider, model, or agent adapter is configured, and the dashboard intentionally shows empty states instead of invented market values.
+Osiris is an evidence-first market intelligence prototype. It reads live cryptocurrency market data, identifies deterministic 24-hour movements, researches listed asset events, assesses data and market risks, and returns a structured report with source links and an agent-stage trace. It is an intelligence product, not a trading bot.
 
-## Current foundation
+## What works today
 
-- Next.js App Router with strict TypeScript and a responsive dark dashboard.
-- Zod schemas for bounded research requests, sourced evidence, risk records, and intelligence reports.
-- A sequential four-role orchestration contract that requires explicit agent adapters; missing adapters fail clearly.
-- Drizzle ORM/PostgreSQL connection module and initial report table schema.
-- Liveness endpoint at `/api/health`.
-- Vitest unit tests, ESLint, Prettier, and TypeScript checks.
+- Next.js App Router dashboard with live market overview, watchlist, signal list, 24-hour visualization, report view, agent activity, research history, and settings.
+- CoinPaprika ticker ingestion (top 100 ranked assets), validated with Zod and cached for five minutes. Event research is cached for fifteen minutes. The UI displays provider observation times and shows provider errors rather than fabricated values.
+- Four deterministic specialist stages: Market Scout, Research, Risk Analyst, and Intelligence Synthesis. Reports cite evidence, state limitations, and distinguish evidence coverage confidence from predictive probability. No LLM calls are configured.
+- Reports and the watchlist are stored in the current browser's local storage. They are not shared across browsers or devices and are not saved to PostgreSQL yet.
+- `/api/health`, `/api/market`, and validated `POST /api/investigations` endpoints.
 
-Open Agentic Web publication/runtime conformance and real market ingestion are planned next steps, not implemented capabilities. See [Architecture](docs/ARCHITECTURE.md), [agent specifications](docs/AGENT_SPECIFICATIONS.md), and [development setup](docs/DEVELOPMENT_SETUP.md).
+The Open Agentic Web `agent-manifest.json`, portable Neuro SAN network, browser execution runtime, consent flow, and peer agent interoperability are not implemented. Osiris does not claim protocol conformance. See [Architecture](docs/ARCHITECTURE.md), [Agent Specifications](docs/AGENT_SPECIFICATIONS.md), and [Development Setup](docs/DEVELOPMENT_SETUP.md).
 
-## Quick start
+## Run locally
 
-Requirements: Node.js 20.9 or later and npm.
+Requirements: Node.js 20.9+ and npm.
 
 ```powershell
-npm install
+npm ci
 Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Visit `http://localhost:3000`. The app can render without a database connection. To enable persistence, configure `DATABASE_URL` and apply the SQL migration in `drizzle/` as described in the setup guide.
+Open `http://localhost:3000`. Market reads use the public CoinPaprika API; no API key is required. `DATABASE_URL` is optional and currently unused by dashboard flows.
 
 ## Checks
 
@@ -31,13 +30,14 @@ Visit `http://localhost:3000`. The app can render without a database connection.
 npm run typecheck
 npm run lint
 npm test
+npm run format:check
 npm run build
 ```
 
-## Health
+## Market data and attribution
 
-`GET /api/health` is a liveness check. It returns HTTP 200 with `status: "ok"` when the Next.js process can serve requests. It does not claim that a database, market feed, or agent is ready.
+Market values and asset event listings are provided by [CoinPaprika](https://coinpaprika.com/). The dashboard includes the required “Powered by CoinPaprika” attribution. Provider snapshots are cached and may be delayed; each report records observed timestamps. CoinPaprika's public API has rate limits, so requests are cached and failures are surfaced. This prototype is not investment advice and provides no order execution.
 
-## Product boundary
+## Health endpoint
 
-Osiris is an intelligence platform, not an automated trading bot. This foundation does not place orders or produce investment advice. Market results must be sourced, timestamped, and marked with uncertainty once real providers are integrated.
+`GET /api/health` is a liveness check only. HTTP 200 means the Next.js process served the request; it does not confirm that CoinPaprika or a database is healthy.

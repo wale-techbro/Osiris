@@ -2,51 +2,61 @@
 
 ## Requirements
 
-- Node.js 20.9 or later (Node 26.13.0 was used for the initial setup).
-- npm 10 or later.
-- PostgreSQL only when exercising persistence; the dashboard and liveness endpoint run without it.
+- Node.js 20.9 or later.
+- npm (lockfile version 3; use `npm ci` for reproducible installs).
+- A network connection for live CoinPaprika data. No API key is required.
+- PostgreSQL is not required for the current dashboard; database schema/connection code is not connected to report or watchlist flows.
 
 ## Install and run
 
 ```powershell
-npm install
+npm ci
 Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Open `http://localhost:3000`. The dashboard has explicit unconfigured states. It does not query a market API and displays no sample prices.
+Visit `http://localhost:3000`. The dashboard requests current data; if the provider fails, it shows an error state and does not substitute demo prices.
 
 ## Environment
 
-| Variable       | Required now?                               | Description                                                                        |
-| -------------- | ------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `DATABASE_URL` | No for UI/liveness; yes for database access | PostgreSQL URL used by the server-only Drizzle connection. Never commit the value. |
+| Variable       | Required?          | Description                                                                                                                          |
+| -------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `DATABASE_URL` | No for current app | Reserved for the existing server-only PostgreSQL/Drizzle foundation. Reports and watchlists currently live in browser local storage. |
 
-Environment parsing is centralized in `src/lib/env.ts`; validation occurs when the environment is read. Additional provider/model variables must be added with clear server/client exposure boundaries before use.
+Keep `.env.local` out of version control. No market API credential or model key is used.
 
-## Database
+## Current market and report behavior
 
-Set `DATABASE_URL` in `.env.local`. Apply the initial migration using `psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f drizzle/0000_create_intelligence_reports.sql`. Connection code is in `src/lib/db/index.ts` and the typed table contract is in `src/lib/db/schema.ts`. Report reads/writes and migration automation are not wired to user flows yet; add a repository/service layer before enabling persistence in the product.
+- `GET /api/market` retrieves CoinPaprika's USD ticker list, validates and normalizes the 100 highest-ranked assets, and caches provider reads for five minutes. Provider failures return HTTP 503.
+- `POST /api/investigations` validates `assetId`, `subject`, and `question`; runs the four deterministic specialist stages; and returns a schema-checked report, trace, or explicit error.
+- Market ticker observations are cached five minutes; asset event lists are cached fifteen minutes. API responses may be delayed. Report timestamps and limitations disclose this.
+- Browser-local storage retains up to 20 reports and watchlist selections in that browser only. Clearing browser storage removes them.
+- Health is liveness only. It does not test market provider availability or PostgreSQL.
+
+## Database foundation
+
+`src/lib/db/` contains a PostgreSQL connection and Drizzle table schema, and `drizzle/0000_create_intelligence_reports.sql` is the initial SQL migration. No production DB is provisioned; current routes do not use it. If exercising the foundation, set `DATABASE_URL` in `.env.local` and apply the SQL migration with `psql` from a trusted environment. Do not place connection strings in client code or commit them.
 
 ## Commands
 
 ```powershell
 npm run dev          # Next.js development server
-npm run typecheck    # strict TypeScript checks
-npm run lint         # ESLint / Next.js rules
-npm test             # Vitest tests
-npm run format:check # Prettier check
+npm run typecheck    # strict TypeScript check
+npm run lint         # ESLint
+npm test             # Vitest
+npm run format:check # Prettier verification
 npm run build        # production build
-npm start            # serve a built app
+npm start            # serve the production build
 ```
 
-## Health endpoint
+## Endpoints
 
-`GET http://localhost:3000/api/health` returns an HTTP 200 JSON liveness response containing `status`, `service`, and an ISO timestamp. It means only that the application process served the request. It does not check PostgreSQL, market APIs, or agents.
+- `GET /api/health` — HTTP 200 liveness response with status, service, timestamp.
+- `GET /api/market` — provider snapshot or clear 503 error.
+- `POST /api/investigations` — JSON body `{ "assetId": "btc-bitcoin", "subject": "Bitcoin (BTC)", "question": "What stands out in the latest 24-hour market data?" }`.
 
-## Current limitations
+## Known limitations
 
-- No market provider credentials or adapters are required or included.
-- No inference provider or agent runtime is configured.
-- No authentication, migrations, durable worker, or external agent publication is present.
-- Before building public Open Agentic Web artifacts, re-read the upstream MVP specification and validate the output against its current Neuro SAN/reference implementation.
+- Market feed and event research use one provider; the event lookup is narrow and not independent news corroboration.
+- No LLMs, continuous monitoring, background scheduler, alert delivery, durable report storage, authentication, or user isolation.
+- Open Agentic Web manifest, browser network runtime, peer agent consent/interoperability, and conformance verification are not present. Re-read the current upstream specification before implementing them.
