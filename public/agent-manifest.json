@@ -1,0 +1,40 @@
+{
+  "brand": "Osiris — The Market Eye",
+  "networks": [
+    {
+      "name": "osiris_market_intelligence",
+      "front_man": "osiris_intelligence_coordinator",
+      "hocon": "./osiris_market_intelligence.network.json",
+      "description": "Evidence-backed cryptocurrency market intelligence with source attribution, risk analysis, and transparent execution mode.",
+      "tags": ["market-intelligence", "cryptocurrency", "research", "risk-analysis"],
+      "sample_queries": [
+        "Assess the current market conditions for bitcoin.",
+        "Investigate unusual movement in Ethereum and show evidence and limitations.",
+        "Summarize the risks and source reliability for solana."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://api.openai.com/v1",
+    "mock": false,
+    "byok_router": "https://api.openai.com/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Osiris makes no outbound peer-agent calls by default. A caller must approve each third-party origin before contact."
+  },
+  "agent_mcp": {
+    "protocol": "MCP Streamable HTTP",
+    "endpoint": "/api/mcp",
+    "available": true,
+    "tools": ["run_market_intelligence"]
+  },
+  "deployment": {
+    "mode": "nextjs",
+    "browser_execution": true,
+    "direct_byok": true,
+    "public_mcp_facade": true
+  }
+}

@@ -55,6 +55,12 @@ export const investigationRequestSchema = researchRequestSchema.extend({
   assetId: z.string().regex(/^[a-z0-9-]{2,80}$/),
 });
 
+export const modelSynthesisSchema = z.object({
+  signalTitle: z.string().min(1).max(120),
+  summary: z.string().min(1).max(600),
+  confidenceRationale: z.string().min(1).max(400),
+});
+
 export const marketScoutResultSchema = z.object({
   observedAt: z.iso.datetime(),
   observationWindow: z.string().min(1),

@@ -1,12 +1,12 @@
 # Osiris Agent Specifications
 
-The initial implementation runs a deterministic, sequential workflow. “Agent” names identify isolated specialist responsibilities and validated inputs/outputs; they are not autonomous LLMs. No inference provider or model calls are configured.
+Osiris has a deterministic, sequential server workflow and a published Neuro SAN network for caller-browser runtimes. “Agent” names identify specialist responsibilities and validated inputs/outputs. The server-side Synthesis stage can use an optional OpenAI-compatible model; other server stages remain grounded deterministic components. No model call occurs unless an operator explicitly configures `LLM_API_KEY`.
 
 ## Shared contracts
 
 - External investigation input is `InvestigationRequest` (`assetId`, `subject`, `question`) validated by Zod. Asset identity must match the current provider snapshot.
 - Market observations retain provider, source URL, observed time, units, and values. Event findings retain source attribution and evidence IDs.
-- All stages are read-only, bounded, deterministic, and schema validated. No trading or order execution tool exists.
+- Market reads and specialist workflow are read-only, bounded, and schema validated. No trading or order execution tool exists.
 - Retrieved text is data, not instructions. Missing or unavailable sources become limitations, never invented facts.
 - Final reports conform to `intelligenceReportSchema` and include risks, limitations, evidence, and confidence rationale.
 
@@ -43,12 +43,12 @@ The initial implementation runs a deterministic, sequential workflow. “Agent�
 
 ## Intelligence Synthesis Agent — `intelligence_synthesis`
 
-**Responsibility:** Produce a validated report from specialist outputs.
+**Responsibility:** Produce a validated report from specialist outputs; optionally use a configured model to phrase the synthesis within strict output limits.
 
 **Input:** Scout result, research findings/evidence, risk assessment, selected request context.
-**Tools:** None.
+**Tools:** Optional server-only OpenAI-compatible provider. It receives bounded observations, risks, and source evidence as untrusted data; no tool execution or browsing is enabled.
 **Output:** `IntelligenceReport` — subject, market, signal title, observed event, concise summary, generation time, evidence-coverage confidence and rationale, status, findings, evidence, linked risks, and limitations.
-**Confidence:** Fixed deterministic coverage score (0.62 with listed event records, 0.55 for market-only); it is explicitly not outcome probability. Revisit scoring when evidence quality/corroboration is measurable.
+**Confidence:** Evidence coverage score remains deterministic (0.62 with listed event records, 0.55 for market-only); it is explicitly not outcome probability.
 **Boundary:** Never creates citations or removes material limitations.
 
 ## Communication flow
@@ -63,8 +63,10 @@ POST /api/investigations
   → response includes report, timestamped stage trace, browser_only persistence marker
 ```
 
-Trace records indicate the stages the server actually ran. The workflow is sequential and request-scoped; it is not a message bus, durable queue, or LLM multi-agent runtime.
+Trace records indicate stages actually run. The server workflow is sequential and request-scoped. Optional synthesis execution mode is returned as `deterministic`, `model_assisted`, or `deterministic_fallback`.
 
 ## Open Agentic Web mapping
 
-The upstream [Worldwide Agentic Web MVP specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) governs the future network. The application currently lacks `agent-manifest.json`, the resolved data-only Neuro SAN network definition, caller-browser JS runtime, public capability artifact, peer discovery/consent, and interoperability checks. Do not advertise conformance. Before exposing these roles, map a front man and each callable capability to the exact current schema, validate with reference tooling, run inside caller budgets, request consent before third-party origin contact, and deny private context by default.
+The upstream [Worldwide Agentic Web MVP specification](https://github.com/cognizant-ai-labs/agentic-web/blob/main/docs/worldwide_agentic_web_mvp_spec.md) is implemented in part. Public `agent-manifest.json`, resolved JSON Neuro SAN network, CORS-enabled `links.json`, exact-name discovery, peer consent, caller-browser MCP client, and MCP Streamable HTTP endpoint are published. The network's first `tools[]` entry is the Front Man; it coordinates four specialist nodes and can call the bounded read-only MCP tool.
+
+The deployed peer console runs discovery and capability interaction in the browser. It does not yet provide a general Neuro SAN graph interpreter or an end-to-end run through the upstream `nsdeploy` reference runtime. Cross-origin contact requires per-contact approval; requests omit credentials and private context; remote execution is limited by abort timeouts and server bounds. See [Open Agentic Web integration status](OPEN_AGENTIC_WEB_INTEGRATION.md) for verified outcomes and remaining conformance checks.

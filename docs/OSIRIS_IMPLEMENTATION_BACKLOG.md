@@ -2,7 +2,7 @@
 
 Priorities: **P0** = required to establish a real product or challenge conformance; **P1** = core MVP value/reliability; **P2** = polish or useful extension; **P3** = optional after submission. Dependencies are backlog IDs.
 
-> This backlog is a plan only. The current inspected checkout contains no application source, so implementation tickets are intentionally not started here.
+> Status note (2026-12-07): the repository now contains the Task 002/003 application. Task 004 implemented public Open Agentic Web artifacts, a browser discovery/consent console, and a read-only MCP endpoint. Full Neuro SAN runtime and independent cross-origin verification remain open; see [integration status](OPEN_AGENTIC_WEB_INTEGRATION.md).
 
 | ID      | Feature or task                                   | Technical description                                                                                                                                                        | Dependencies                       | Priority | Acceptance criteria                                                                                                                                                            |
 | ------- | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
